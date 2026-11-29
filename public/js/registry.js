@@ -59,9 +59,15 @@ const GAMES = {
       { key: 'points', label: 'Punkte pro richtiger Antwort', type: 'number', min: 1, max: 100000, step: 10 },
       { key: 'shuffleQuestions', label: 'Fragen-Reihenfolge mischen', type: 'bool' },
       { key: 'shuffleAnswers', label: 'Antworten je Frage mischen', type: 'bool' },
+      { key: 'antwortAendern', label: 'Spieler dürfen ihre Antwort bis zur Auflösung ändern', type: 'bool' },
+      { key: 'mehrfachAuswahl', label: 'Mehrfachauswahl (Spieler dürfen mehrere Antworten wählen)', type: 'bool' },
+      { key: 'mehrfachWertung', label: 'Wertung bei Mehrfachauswahl', type: 'select', options: [
+        { value: 'exakt', label: 'Nur genau die richtigen Antworten geben Punkte' },
+        { value: 'teilweise', label: 'Teilpunkte (Treffer minus Fehlgriffe)' }
+      ], showIf: { key: 'mehrfachAuswahl', value: true } },
       { key: 'questions', label: 'Fragen', type: 'mcq' }
     ],
-    defaults: { intro: '', points: 100, shuffleQuestions: false, shuffleAnswers: true, questions: [] },
+    defaults: { intro: '', points: 100, shuffleQuestions: false, shuffleAnswers: true, antwortAendern: true, mehrfachAuswahl: false, mehrfachWertung: 'exakt', questions: [] },
     player: createMcPlayer,
     screen: createMcScreen,
     master: createMcMaster
@@ -169,6 +175,23 @@ const GAMES = {
     screen: createDqScreen,
     master: createDqMaster
   },
+  fa: {
+    id: 'fa',
+    name: 'Freie Antwort',
+    emoji: '✍️',
+    desc: 'Frage beantworten – jeder schickt eine Antwort, der Master bewertet, am Ende werden alle aufgedeckt.',
+    fields: [
+      { key: 'intro', label: 'Titel (auf dem Bildschirm)', type: 'text', maxlength: 80, placeholder: 'z. B. Freie Antwort' },
+      { key: 'punkte', label: 'Punkte pro richtiger Antwort (0 = ohne Punkte)', type: 'number', min: 0, max: 100000, step: 10 },
+      { key: 'autoBewertung', label: 'Automatisch bewerten: Antworten, die der Lösung entsprechen (Groß/Klein egal), sind gleich richtig', type: 'bool' },
+      { key: 'mischen', label: 'Fragen-Reihenfolge mischen', type: 'bool' },
+      { key: 'fragen', label: 'Fragen', type: 'faq' }
+    ],
+    defaults: { intro: '', punkte: 100, autoBewertung: false, mischen: false, fragen: [] },
+    player: createFaPlayer,
+    screen: createFaScreen,
+    master: createFaMaster
+  },
   sq: {
     id: 'sq',
     name: 'Schätzquiz',
@@ -181,7 +204,7 @@ const GAMES = {
         { value: 'rang', label: 'Rang-basiert (nach Platzierung)' }
       ] },
       { key: 'maxPunkte', label: 'Punkte bei perfekter Schätzung', type: 'number', min: 1, max: 1000000, step: 10, showIf: { key: 'punkteModus', value: 'formel' } },
-      { key: 'nullBeiProzent', label: 'Abweichung in %, ab der es 0 Punkte gibt', type: 'number', min: 1, max: 100000, step: 5, showIf: { key: 'punkteModus', value: 'formel' } },
+      { key: 'nullBeiProzent', label: 'Abweichung in %, ab der es 0 Punkte gibt (bei Slider-Fragen bezogen auf den größten möglichen Fehler auf dem Slider, sonst auf die Lösung)', type: 'number', min: 1, max: 100000, step: 5, showIf: { key: 'punkteModus', value: 'formel' } },
       { key: 'rangPunkte', label: 'Punkte-Staffel, Komma-getrennt (Platz 1, 2, 3, …)', type: 'text', maxlength: 200, placeholder: 'z. B. 5, 3, 2, 1', showIf: { key: 'punkteModus', value: 'rang' } },
       { key: 'nurBesteAktiv', label: 'Nur die besten X Spieler bekommen Punkte (Gleichstand: alle gleichauf)', type: 'bool' },
       { key: 'nurBesteAnzahl', label: 'Anzahl X (0 = niemand bekommt Punkte)', type: 'number', min: 0, max: 1000, step: 1, showIf: { key: 'nurBesteAktiv', value: true } },

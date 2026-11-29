@@ -514,6 +514,16 @@ function createZmMaster(root, ctx) {
         avatarChip(p) +
         '<span class="zm-m-pname">' + escapeHtml(p.name) + '</span>' +
         '<span class="zm-m-pstat">' + (res ? ('🗳️ ' + res.votes + ' · +' + res.points) : (img ? 'abgegeben' : '–')) + '</span>';
+      // Freigeben: Zeichnung verwerfen, Spieler darf weitermalen (nur in der Zeichenphase).
+      if (img && zm.phase === 'drawing') {
+        const rel = document.createElement('button');
+        rel.type = 'button';
+        rel.className = 'btn btn-ghost small mc-m-release';
+        rel.textContent = '🔓';
+        rel.title = 'Freigeben – Zeichnung verwerfen, Spieler darf weitermalen und neu abgeben';
+        rel.addEventListener('click', () => ctx.send({ type: 'master', action: 'zmRelease', clientId: p.id }));
+        row.appendChild(rel);
+      }
       playersEl.appendChild(row);
     });
     if (players.length === 0) playersEl.innerHTML = '<p class="muted small">Noch keine Spieler verbunden.</p>';

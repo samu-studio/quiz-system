@@ -1328,6 +1328,10 @@ function renderMaster(s) {
 
   // Spielplan-Steuerung (Run-Leiste)
   renderPlaylistRunbar(s);
+  // Spielplan-Editor (Spiele-Tab) live mitziehen – signaturbasiert, baut nur bei
+  // geaenderten Schritten/Profilen neu auf.
+  renderPlaylistEditor();
+  renderPlaylistTemplates();   // Spielplan-Vorlagen (Dropdown im Spiele-Tab)
   // Hintergrundmusik: Steuerung (Controls-Tab) + Playlist/Optionen (Allgemein-Tab)
   renderMusicControls(s);
   // Fun-Tab: Fake-Popups je Spieler (Status-Liste)

@@ -15,8 +15,12 @@ function setupConfigTab() {
     const steps = gatherPlaylistSteps();
     const firstGame = orderedGameIds().find((g) => g !== 'none') || '';
     if (firstGame) steps.push({ game: firstGame, profile: playlistDefaultProfile(firstGame) });
+    plScrollTarget = steps.length - 1;   // neuen Schritt nach dem Rebuild ins Bild holen
     sendPlaylist(steps);
   });
+  setupPlaylistTemplates();   // Spielplan-Vorlagen: Laden/Speichern/Löschen
+  setupPlaylistQuickButtons();
+  setupPlaylistCompact();
   // Aendert sich ein steuerndes Feld (z. B. Punkte-Modus), Sichtbarkeit neu bewerten.
   $('config-fields').addEventListener('change', applyFieldVisibility);
   // Schieberegler-Werte + Live-Vorschau bei jeder Eingabe mitziehen.
@@ -138,6 +142,7 @@ function exportFullBackup() {
     teamMode: (latestState && latestState.game.teamMode) || false,
     teams: (latestState && latestState.game.teamDefs) || [],
     playlist: latestAdmin.playlist,
+    playlistTemplates: latestAdmin.playlistTemplates || {},
     games: latestAdmin.games
   });
   downloadJson('quiz-backup-' + todayStamp() + '.json', data);
@@ -290,12 +295,7 @@ function renderGamesTab() {
     // Zieh-Griff nur im „Eigene Reihenfolge"-Modus und nur fuer echte Spiele
     // (nicht fuer „Kein Spiel", das fix oben bleibt).
     if (draggable && gid !== 'none') {
-      const handle = document.createElement('span');
-      handle.className = 'game-drag-handle';
-      handle.textContent = '⠿';
-      handle.title = 'Ziehen zum Umsortieren';
-      handle.addEventListener('pointerdown', (e) => startGameDrag(e, card, list));
-      card.appendChild(handle);
+      card.appendChild(dragHandle((e) => startGameDrag(e, card, list), 'game-drag-handle'));
     }
 
     const info = document.createElement('div');
@@ -350,49 +350,23 @@ function renderGamesTab() {
   renderPlaylistEditor();
 }
 
-// Umsortieren der Spiele-Kacheln per Pointer (Touch + Maus), Live-Reorder im DOM.
-// „Kein Spiel" bleibt fix als erstes Element und ist kein Ziel. Beim Loslassen
-// wird die neue Reihenfolge an den Server geschickt (action 'setGameOrder').
+// Umsortieren der Spiele-Kacheln per Drag & Drop (gemeinsamer Baustein, sortable.js).
+// „Kein Spiel" ist kein sortierbares Element und bleibt fix oben. Nach dem Ablegen
+// geht die neue Reihenfolge an den Server (action 'setGameOrder').
 function startGameDrag(e, card, list) {
-  e.preventDefault();
-  gameDragActive = true;
-  card.classList.add('dragging');
-  const handle = e.currentTarget;
-  try { handle.setPointerCapture(e.pointerId); } catch (err) {}
-
-  function onMove(ev) {
-    ev.preventDefault();
-    const y = ev.clientY;
-    // Nur echte Spiele sind Ziel; „Kein Spiel" bleibt oben und wird nie ueberholt.
-    const others = Array.from(list.querySelectorAll('.game-card'))
-      .filter((c) => c !== card && c.dataset.gid !== 'none');
-    let before = null;   // Karte, VOR die wir einsortieren
-    for (const c of others) {
-      const r = c.getBoundingClientRect();
-      if (y < r.top + r.height / 2) { before = c; break; }
+  startDragSort(e, {
+    item: card,
+    list,
+    itemSelector: '.game-card:not([data-gid="none"])',
+    onStart: () => { gameDragActive = true; },
+    onDrop: (from, to) => {
+      gameDragActive = false;
+      if (from === to) return;
+      const order = Array.from(list.querySelectorAll('.game-card'))
+        .map((c) => c.dataset.gid).filter((g) => g && g !== 'none');
+      sendAdmin({ type: 'admin', action: 'setGameOrder', order });
     }
-    // before == erste echte Karte -> landet direkt hinter „Kein Spiel" (oben bleibt fix);
-    // kein Treffer -> ans Ende. So kann keine Karte ueber „Kein Spiel" rutschen.
-    if (before) list.insertBefore(card, before);
-    else list.appendChild(card);
-  }
-
-  function onUp() {
-    // Auf document lauschen, nicht am Griff: ohne Pointer-Capture landet das
-    // pointerup sonst irgendwo (Karte ist unter dem Finger weggewandert).
-    document.removeEventListener('pointermove', onMove);
-    document.removeEventListener('pointerup', onUp);
-    document.removeEventListener('pointercancel', onUp);
-    card.classList.remove('dragging');
-    gameDragActive = false;
-    const order = Array.from(list.querySelectorAll('.game-card'))
-      .map((c) => c.dataset.gid).filter((g) => g && g !== 'none');
-    sendAdmin({ type: 'admin', action: 'setGameOrder', order });
-  }
-
-  document.addEventListener('pointermove', onMove);
-  document.addEventListener('pointerup', onUp);
-  document.addEventListener('pointercancel', onUp);
+  });
 }
 
 // --- Ansicht B: Konfig-Seite (nur ueber „Konfigurieren" erreichbar) --------
@@ -521,6 +495,21 @@ function renderConfigPanel() {
       const editor = document.createElement('div');
       editor.id = 'cfg-' + f.key;
       buildCasesEditor(editor);
+      wrap.appendChild(editor);
+      fc.appendChild(wrap);
+      return;
+    }
+    // Freie-Antwort-Fragen: eigener Editor (Frage + optionale Lösung).
+    if (f.type === 'faq') {
+      const wrap = document.createElement('div');
+      wrap.className = 'cfg-field';
+      const cap = document.createElement('div');
+      cap.className = 'muted small';
+      cap.textContent = f.label;
+      wrap.appendChild(cap);
+      const editor = document.createElement('div');
+      editor.id = 'cfg-' + f.key;
+      buildFaqEditor(editor);
       wrap.appendChild(editor);
       fc.appendChild(wrap);
       return;
@@ -664,6 +653,7 @@ function loadProfileIntoFields(name) {
     else if (f.type === 'pairs') setPairsData(el, Array.isArray(data[f.key]) ? data[f.key] : []);
     else if (f.type === 'cases') setCasesData(el, Array.isArray(data[f.key]) ? data[f.key] : []);
     else if (f.type === 'roq') setRoqData(el, Array.isArray(data[f.key]) ? data[f.key] : []);
+    else if (f.type === 'faq') setFaqData(el, Array.isArray(data[f.key]) ? data[f.key] : []);
     else if (f.type === 'estq') setEstqData(el, Array.isArray(data[f.key]) ? data[f.key] : []);
     else if (f.type === 'audioq') setAudioqData(el, Array.isArray(data[f.key]) ? data[f.key] : []);
     else if (f.type === 'bildwahl') setBildwahlData(el, typeof data[f.key] === 'string' ? data[f.key] : '');
@@ -735,6 +725,7 @@ function gatherConfigFields() {
     else if (f.type === 'pairs') out[f.key] = getPairsData(el);
     else if (f.type === 'cases') out[f.key] = getCasesData(el);
     else if (f.type === 'roq') out[f.key] = getRoqData(el);
+    else if (f.type === 'faq') out[f.key] = getFaqData(el);
     else if (f.type === 'estq') out[f.key] = getEstqData(el);
     else if (f.type === 'audioq') out[f.key] = getAudioqData(el);
     else if (f.type === 'bildwahl') out[f.key] = getBildwahlData(el);
@@ -794,20 +785,70 @@ function playlistDefaultProfile(gameId) {
   return Object.keys(gd.profiles)[0] || '';
 }
 
+// Schnell-Buttons fuer Zwischenschritte neben „＋ Schritt hinzufügen".
+// Beide nutzen die Bildanzeige (`bild`): ein `none`/Standby-Schritt ist im Spielplan
+// nicht erlaubt (sanitizePlaylist verwirft ihn), und ein eigenes Pause-Spiel waere
+// ein neues Server-Spiel. Pause = Bild-Folie mit Profil „Pause" (falls angelegt,
+// Gross-/Kleinschreibung egal), sonst Vorgabe-Profil – plus Notiz „⏸️ Pause".
+function setupPlaylistQuickButtons() {
+  $('pl-add-bild').addEventListener('click', () =>
+    appendPlaylistStep({ game: 'bild', profile: playlistDefaultProfile('bild') }));
+  $('pl-add-pause').addEventListener('click', () =>
+    appendPlaylistStep({ game: 'bild', profile: playlistPauseProfile(), note: '⏸️ Pause' }));
+}
+
+// Bildanzeige-Profil fuer die Pause: eines namens „Pause", sonst das Vorgabe-Profil.
+function playlistPauseProfile() {
+  const gd = latestAdmin && latestAdmin.games.bild;
+  const named = gd && Object.keys(gd.profiles || {}).find((n) => n.trim().toLowerCase() === 'pause');
+  return named || playlistDefaultProfile('bild');
+}
+
+// Einen Schritt hinten anhaengen, ins Bild holen und an den Server schicken.
+function appendPlaylistStep(step) {
+  if (!latestAdmin || !latestAdmin.games[step.game]) return;
+  const steps = gatherPlaylistSteps();
+  steps.push(step);
+  plScrollTarget = steps.length - 1;
+  sendPlaylist(steps);
+}
+
 // Aktuelle Schritt-Liste aus dem Editor-DOM lesen.
 function gatherPlaylistSteps() {
   const cont = $('pl-steps');
   if (!cont) return [];
-  return Array.from(cont.querySelectorAll('.pl-step-row')).map((row) => ({
-    game: row.querySelector('.pl-game').value,
-    profile: row.querySelector('.pl-profile').value,
-    note: row._plNote || ''
-  }));
+  const pos = (latestAdmin && latestAdmin.playlist) ? latestAdmin.playlist.pos : -1;
+  return Array.from(cont.querySelectorAll('.pl-step-row')).map((row) => {
+    const st = {
+      game: row.querySelector('.pl-game').value,
+      profile: row.querySelector('.pl-profile').value,
+      note: row._plNote || ''
+    };
+    // Laufenden Schritt markieren (nicht aufzaehlbar: geht weder ins JSON noch in
+    // Object.assign-Kopien wie beim Duplizieren), sendPlaylist() leitet daraus `pos` ab.
+    if (pos >= 0 && row._plIdx === pos) Object.defineProperty(st, '_plActive', { value: true });
+    if (plSelected >= 0 && row._plIdx === plSelected) Object.defineProperty(st, '_plSel', { value: true });
+    return st;
+  });
 }
 
 // Ganzen Spielplan an den Server schicken (Server sanitisiert + broadcastet zurueck).
+// Index der Zeile, die nach dem naechsten Rebuild in den sichtbaren Bereich der
+// (scrollbaren) Liste gerollt wird (neuer/verschobener Schritt), sonst null.
+let plScrollTarget = null;
+// Index der ausgewaehlten (zuletzt verschobenen) Zeile, -1 = keine. Bleibt ueber den
+// Rebuild erhalten, bis woanders hingeklickt wird.
+let plSelected = -1;
+
 function sendPlaylist(steps) {
-  sendAdmin({ type: 'admin', action: 'playlistSet', steps });
+  const msg = { type: 'admin', action: 'playlistSet', steps };
+  // Lief ein Schritt, wandert `pos` mit ihm (Umsortieren, Einfuegen, Loeschen davor).
+  // Wurde der laufende Schritt selbst geloescht -> -1 (vom Plan geloest).
+  const pos = (latestAdmin && latestAdmin.playlist) ? latestAdmin.playlist.pos : -1;
+  if (pos >= 0) msg.pos = steps.findIndex((st) => st && st._plActive);
+  // Ausgewaehlte Zeile (nach Drag & Drop / ▲▼) wandert ebenso mit; geloescht -> keine Auswahl.
+  if (plSelected >= 0) plSelected = steps.findIndex((st) => st && st._plSel);
+  sendAdmin(msg);
 }
 
 // Editor neu aufbauen – signaturbasiert, damit ein offener Broadcast (z. B. ein
@@ -815,10 +856,18 @@ function sendPlaylist(steps) {
 function renderPlaylistEditor() {
   const cont = $('pl-steps');
   if (!cont || !latestAdmin) return;
+  if (plDragActive) return;   // laufendes Drag & Drop nicht durch Rebuild stoeren
   const pl = latestAdmin.playlist || { steps: [], pos: -1 };
-  const sig = JSON.stringify(pl.steps);
-  if (cont._plSig === sig) return;   // nichts geaendert -> DOM stehen lassen
+  // Signatur aus Schritten UND den verfuegbaren Optionen (Spiel-Reihenfolge +
+  // Profilnamen je Spiel), damit neue/geloeschte Profile sofort in den Dropdowns
+  // erscheinen – nicht erst nach dem Neuladen der Seite.
+  const opts = orderedGameIds().filter((g) => g !== 'none')
+    .map((g) => [g, Object.keys((latestAdmin.games[g] || {}).profiles || {})]);
+  const sig = JSON.stringify([pl.steps, opts]);
+  if (cont._plSig === sig) { plMarkActive(cont, pl.pos); plApplySelection(cont); return; }   // nichts geaendert -> DOM stehen lassen
   cont._plSig = sig;
+  // Liste ist hoehenbegrenzt + scrollbar: Scrollposition ueber den Rebuild retten.
+  const keepScroll = cont.scrollTop;
   cont.innerHTML = '';
 
   if (pl.steps.length === 0) {
@@ -830,12 +879,15 @@ function renderPlaylistEditor() {
   pl.steps.forEach((step, i) => {
     const row = document.createElement('div');
     row.className = 'pl-step-row';
-    row._plNote = step.note || '';   // Notiz haengt am Row-Element (gatherPlaylistSteps)
+    row._plNote = step.note || '';
+    row._plIdx = i;                  // Index beim Rebuild – damit `pos` beim Umsortieren mitwandert   // Notiz haengt am Row-Element (gatherPlaylistSteps)
+    row.appendChild(createPlaylistDragHandle(row, cont));
 
     const num = document.createElement('span');
     num.className = 'pl-step-num';
     num.textContent = (i + 1);
     row.appendChild(num);
+    plCompactDecorateRow(row, step, i);   // Kompaktmodus: Textzeile + Aufklappen
 
     // Spiel-Auswahl
     const gameSel = document.createElement('select');
@@ -884,7 +936,8 @@ function renderPlaylistEditor() {
       sendPlaylist(steps);
     });
     ctrls.appendChild(noteBtn);
-    const up = document.createElement('button');
+    ctrls.appendChild(createPlaylistDupButton(i, pl.steps.length));
+    const up =document.createElement('button');
     up.className = 'btn btn-ghost small'; up.textContent = '▲'; up.title = 'Nach oben';
     up.disabled = i === 0;
     up.addEventListener('click', () => movePlaylistStep(i, i - 1));
@@ -896,22 +949,471 @@ function renderPlaylistEditor() {
     del.className = 'btn btn-ghost small danger-text'; del.textContent = '✕'; del.title = 'Schritt entfernen';
     del.addEventListener('click', () => {
       const steps = gatherPlaylistSteps();
+      const before = steps.map((st) => Object.assign({}, st));   // Snapshot fuer Rueckgaengig
       steps.splice(i, 1);
+      plCompactFollowDelete(i);
       sendPlaylist(steps);
+      showPlaylistUndo(before, i);
     });
     ctrls.appendChild(up); ctrls.appendChild(down); ctrls.appendChild(del);
     row.appendChild(ctrls);
+    plAddJumpButton(row, num, i);
 
     cont.appendChild(row);
+    cont.appendChild(createPlaylistInsertPoint(i + 1));   // Einfuegestelle nach dieser Zeile
   });
+
+  cont.scrollTop = keepScroll;
+  plMarkActive(cont, pl.pos);
+  plApplySelection(cont);
+  if (plScrollTarget !== null) {
+    // Nur Schritt-Zeilen zaehlen (dazwischen liegen die Einfuegestellen).
+    const target = cont.querySelectorAll('.pl-step-row')[plScrollTarget];
+    plScrollTarget = null;
+    if (target) {
+      // Nur innerhalb der Liste rollen (scrollIntoView wuerde auch die Seite bewegen).
+      const top = target.offsetTop;   // relativ zu #pl-steps (position: relative)
+      if (top < cont.scrollTop) cont.scrollTop = top;
+      else if (top + target.offsetHeight > cont.scrollTop + cont.clientHeight) {
+        cont.scrollTop = top + target.offsetHeight - cont.clientHeight;
+      }
+    }
+  }
+}
+
+// --- Rueckgaengig nach dem Loeschen eines Schritts ---------------------------
+// Toast „Schritt X (Spiel) entfernt · ↶ Rückgängig" (~6 s). Rueckgaengig schickt den
+// Steps-Stand von vor dem Loeschen samt passendem `pos` (der Server behaelt beim
+// playlistSet sonst den alten Index, der nach dem Loeschen evtl. verrutscht/-1 ist).
+const PL_UNDO_MS = 6000;
+let plUndoToast = null;
+
+function showPlaylistUndo(before, index) {
+  if (plUndoToast) plUndoToast.remove();   // nur ein Rueckgaengig gleichzeitig
+  const step = before[index];
+  const posBefore = (latestAdmin && latestAdmin.playlist) ? latestAdmin.playlist.pos : -1;
+  const el = showToast('', 'info pl-undo-toast', PL_UNDO_MS);
+  const txt = document.createElement('span');
+  txt.textContent = 'Schritt ' + (index + 1) + ' (' + playlistStepLabel(step).name + ') entfernt';
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'pl-undo-btn'; btn.textContent = '↶ Rückgängig';
+  btn.addEventListener('click', () => {
+    el.remove();
+    if (plUndoToast === el) plUndoToast = null;
+    const cur = (latestAdmin && latestAdmin.playlist) ? latestAdmin.playlist.pos : -1;
+    sendPlaylistRestore(before, playlistUndoPos(posBefore, cur, index));
+    plScrollTarget = index;   // wiederhergestellten Schritt ins Bild holen
+  });
+  el.appendChild(txt); el.appendChild(btn);
+  plUndoToast = el;
+  setTimeout(() => { if (plUndoToast === el) plUndoToast = null; }, PL_UNDO_MS);
+}
+
+// Welcher `pos` gehoert zum wiederhergestellten Plan? Steht der Server-pos noch auf
+// einem Wert, den das Loeschen selbst hinterlassen hat (unveraendert, um eins
+// verschoben oder -1), gilt wieder der alte pos. Wurde seither weitergeschaltet,
+// den neuen pos (Index im gekuerzten Plan) auf den vollen Plan umrechnen.
+function playlistUndoPos(posBefore, cur, index) {
+  const shifted = posBefore > index ? posBefore - 1 : posBefore;
+  if (cur === -1 || cur === posBefore || cur === shifted) return posBefore;
+  return cur >= index ? cur + 1 : cur;
+}
+
+function sendPlaylistRestore(steps, pos) {
+  sendAdmin({ type: 'admin', action: 'playlistSet', steps, pos });
+}
+
+// „Einfuegen nach": schmale Linie mit ＋ zwischen den Zeilen (bzw. nach der letzten).
+// Klick fuegt an Index `at` einen neuen Schritt ein – Spiel/Profil vom vorherigen
+// Schritt uebernommen, sonst erstes Spiel mit Vorgabe-Profil. Kein .pl-step-row,
+// damit gatherPlaylistSteps() die Einfuegestellen ignoriert.
+function createPlaylistInsertPoint(at) {
+  const ins = document.createElement('button');
+  ins.type = 'button';
+  ins.className = 'pl-insert';
+  ins.title = 'Schritt hier einfügen';
+  ins.setAttribute('aria-label', 'Schritt nach Schritt ' + at + ' einfügen');
+  ins.innerHTML = '<span class="pl-insert-plus">+</span>';
+  ins.addEventListener('click', () => insertPlaylistStep(at));
+  return ins;
+}
+
+function insertPlaylistStep(at) {
+  const steps = gatherPlaylistSteps();
+  const prev = steps[at - 1];
+  let step;
+  if (prev && prev.game) step = { game: prev.game, profile: prev.profile };
+  else {
+    const firstGame = orderedGameIds().find((g) => g !== 'none') || '';
+    if (!firstGame) return;
+    step = { game: firstGame, profile: playlistDefaultProfile(firstGame) };
+  }
+  steps.splice(at, 0, step);
+  plScrollTarget = at;   // neuen Schritt nach dem Rebuild ins Bild holen
+  sendPlaylist(steps);
+}
+
+// ---- Aktiver Spielplan-Schritt im Editor ------------------------------------
+// Laeuft ausserhalb des signaturbasierten Rebuilds bei jedem Aufruf, damit ein
+// „▶ Nächstes" nur Klassen umschaltet und offene Dropdowns nicht neu gebaut werden.
+// Zeile pos = .pl-active (Akzentrahmen + „läuft"-Badge), Zeilen davor = .pl-done.
+function plMarkActive(cont, pos) {
+  const rows = cont.querySelectorAll('.pl-step-row');
+  // Ueber den Index beim letzten Rebuild (_plIdx) zuordnen, nicht ueber die DOM-
+  // Reihenfolge: nach einem Drag & Drop ist das DOM schon umsortiert, `pos` aber
+  // noch der alte Server-Stand – sonst springt „läuft"/abgeblasst kurz auf eine
+  // falsche Zeile und wieder zurueck.
+  let activeRow = null;
+  rows.forEach((row, i) => {
+    const idx = Number.isInteger(row._plIdx) ? row._plIdx : i;
+    row.classList.toggle('pl-active', idx === pos);
+    row.classList.toggle('pl-done', pos >= 0 && idx < pos);
+    if (idx === pos) activeRow = row;
+    const jump = row.querySelector('.pl-jump-btn');
+    if (jump) jump.disabled = idx === pos;
+  });
+  // Beim Oeffnen des Tabs (Liste wird sichtbar) die aktive Zeile ins Bild rollen.
+  const visible = cont.offsetParent !== null;
+  if (visible && !cont._plWasVisible && activeRow) plScrollRowIntoView(cont, activeRow);
+  cont._plWasVisible = visible;
+}
+
+// Zeile nur innerhalb der scrollbaren Liste ins Bild holen (nicht die Seite bewegen).
+function plScrollRowIntoView(cont, row) {
+  const top = row.offsetTop;   // relativ zu #pl-steps (position: relative)
+  if (top < cont.scrollTop) cont.scrollTop = top;
+  else if (top + row.offsetHeight > cont.scrollTop + cont.clientHeight) {
+    cont.scrollTop = top + row.offsetHeight - cont.clientHeight;
+  }
+}
+
+// „läuft"-Badge hinter der Nummer + „▶ Hierhin springen" in den Zeilen-Controls.
+// Springen sendet playlistGoto wie die Schritt-Chips der Run-Leiste (core.js).
+function plAddJumpButton(row, num, i) {
+  const badge = document.createElement('span');
+  badge.className = 'pl-live-badge';
+  badge.textContent = 'läuft';
+  num.after(badge);
+  const jump = document.createElement('button');
+  jump.className = 'btn btn-ghost small pl-jump-btn';
+  jump.textContent = '▶';
+  jump.title = 'Hierhin springen (Schritt ' + (i + 1) + ' starten)';
+  jump.addEventListener('click', () => send({ type: 'admin', action: 'playlistGoto', index: i }));
+  const ctrls = row.querySelector('.pl-step-ctrls');
+  if (ctrls) ctrls.insertBefore(jump, ctrls.firstChild);
+}
+
+// --- Spielplan: Schritte per Drag & Drop umsortieren -----------------------
+// Gemeinsamer Baustein startDragSort() (sortable.js). Die Einfuegestelle hinter
+// jeder Zeile wandert mit (companions), so bleibt das Layout beim Ziehen gleich.
+// Waehrend des Ziehens/Einrastens blockt plDragActive den Rebuild.
+let plDragActive = false;
+
+function createPlaylistDragHandle(row, cont) {
+  return dragHandle((e) => startPlaylistDrag(e, row, cont), 'pl-drag-handle');
+}
+
+function startPlaylistDrag(e, row, cont) {
+  startDragSort(e, {
+    item: row,
+    list: cont,
+    itemSelector: '.pl-step-row',
+    companions: (r) => (r.nextElementSibling && r.nextElementSibling.classList.contains('pl-insert')
+      ? [r.nextElementSibling] : []),
+    onStart: () => { plDragActive = true; },
+    onDrop: (from, to) => {
+      plDragActive = false;
+      // Abgelegte Zeile bleibt ausgewaehlt (plSelected = alter Index -> sendPlaylist
+      // rechnet per _plSel auf den neuen Platz um).
+      plSelected = from;
+      cont.querySelectorAll('.pl-step-row').forEach((r) => r.classList.toggle('pl-selected', r === row));
+      if (from === to) return;
+      plRelayoutInsertPoints(cont);   // Einfuege-Indizes der neuen Reihenfolge anpassen
+      plScrollTarget = to;            // verschobene Zeile nach dem Rebuild sichtbar halten
+      if (plCompactOpen === from) plCompactOpen = to;   // Kompaktmodus: aufgeklappte Zeile mitnehmen
+      else plCompactOpen = -1;
+      sendPlaylist(gatherPlaylistSteps());
+    }
+  });
+}
+
+// Auswahl-Markierung (.pl-selected) auf die Zeile plSelected setzen. Ein Klick
+// ausserhalb der ausgewaehlten Zeile hebt die Auswahl auf.
+function plApplySelection(cont) {
+  cont.querySelectorAll('.pl-step-row').forEach((r, i) => r.classList.toggle('pl-selected', i === plSelected));
+  if (!plApplySelection._wired) {
+    plApplySelection._wired = true;
+    document.addEventListener('pointerdown', (ev) => {
+      if (plSelected < 0 || plDragActive) return;
+      const sel = cont.querySelector('.pl-step-row.pl-selected');
+      if (sel && sel.contains(ev.target)) return;
+      plSelected = -1;
+      if (sel) sel.classList.remove('pl-selected');
+    }, true);
+  }
+}
+
+// Einfuegestellen nach lokalem Umsortieren neu verteilen (je eine hinter jeder Zeile),
+// damit das Layout bis zum Rebuild durch den Server-Broadcast identisch bleibt.
+function plRelayoutInsertPoints(cont) {
+  cont.querySelectorAll('.pl-insert').forEach((el) => el.remove());
+  cont.querySelectorAll('.pl-step-row').forEach((row, k) => row.after(createPlaylistInsertPoint(k + 1)));
 }
 
 // Zwei Schritte tauschen (Umsortieren) und an den Server schicken.
 function movePlaylistStep(from, to) {
+  plSelected = from;   // verschobene Zeile bleibt ausgewaehlt (wandert per _plSel mit)
   const steps = gatherPlaylistSteps();
   if (to < 0 || to >= steps.length) return;
   const tmp = steps[from]; steps[from] = steps[to]; steps[to] = tmp;
+  plScrollTarget = to;   // verschobene Zeile sichtbar halten
+  plCompactFollowMove(from, to);
   sendPlaylist(steps);
+}
+
+// ---------------------------------------------------------------------------
+// Spielplan-Vorlagen (config.playlistTemplates, nur Master via adminData)
+// ---------------------------------------------------------------------------
+// Muss zu PLAYLIST_TEMPLATE_NAME_MAX / PLAYLIST_TEMPLATE_MAX in lib/config.js passen.
+const PL_TPL_NAME_MAX = 40;
+const PL_TPL_MAX = 30;
+
+function playlistTemplateNames() {
+  const t = (latestAdmin && latestAdmin.playlistTemplates) || {};
+  return Object.keys(t).sort((a, b) => a.localeCompare(b, 'de'));
+}
+
+// Kurze Rueckmeldung unter der Vorlagen-Leiste, verschwindet nach ein paar Sekunden.
+let plTplMsgTimer = null;
+function plTplMsg(text) {
+  const el = $('pl-tpl-msg');
+  if (!el) return;
+  el.textContent = text || '';
+  clearTimeout(plTplMsgTimer);
+  if (text) plTplMsgTimer = setTimeout(() => { el.textContent = ''; }, 4000);
+}
+
+function setupPlaylistTemplates() {
+  if (!$('pl-tpl-bar')) return;
+  $('pl-tpl-select').addEventListener('change', updatePlaylistTemplateButtons);
+  $('pl-tpl-load').addEventListener('click', async () => {
+    const name = $('pl-tpl-select').value;
+    if (!name) return;
+    const cur = (latestAdmin && latestAdmin.playlist && latestAdmin.playlist.steps) || [];
+    if (cur.length && !(await confirmModal(
+      'Der aktuelle Spielplan (' + cur.length + ' Schritt' + (cur.length === 1 ? '' : 'e') +
+      ') wird durch die Vorlage „' + name + '" ersetzt.',
+      { title: 'Vorlage laden?', okText: 'Laden' }))) return;
+    sendAdmin({ type: 'admin', action: 'playlistTemplateLoad', name });
+    plTplMsg('Vorlage „' + name + '" geladen.');
+  });
+  $('pl-tpl-delete').addEventListener('click', async () => {
+    const name = $('pl-tpl-select').value;
+    if (!name) return;
+    if (!(await confirmModal('Vorlage „' + name + '" wirklich löschen? Der aktuelle Spielplan bleibt unverändert.',
+      { title: 'Vorlage löschen?', okText: 'Löschen', danger: true }))) return;
+    sendAdmin({ type: 'admin', action: 'playlistTemplateDelete', name });
+    plTplMsg('Vorlage „' + name + '" gelöscht.');
+  });
+  $('pl-tpl-save').addEventListener('click', async () => {
+    const names = playlistTemplateNames();
+    const raw = await plTplNameModal($('pl-tpl-select').value || '', names);
+    if (raw === null) return;
+    const name = raw.trim().slice(0, PL_TPL_NAME_MAX);
+    if (!name) return;
+    if (names.includes(name)) {
+      if (!(await confirmModal('Eine Vorlage „' + name + '" gibt es schon. Mit dem aktuellen Spielplan überschreiben?',
+        { title: 'Vorlage überschreiben?', okText: 'Überschreiben', danger: true }))) return;
+    } else if (names.length >= PL_TPL_MAX) {
+      plTplMsg('Maximal ' + PL_TPL_MAX + ' Vorlagen – bitte zuerst eine löschen.');
+      return;
+    }
+    plTplPendingSelect = name;   // nach dem Broadcast die neue Vorlage auswaehlen
+    sendAdmin({ type: 'admin', action: 'playlistTemplateSave', name });
+    plTplMsg('Vorlage „' + name + '" gespeichert.');
+  });
+}
+
+// Name, der nach dem naechsten Broadcast im Dropdown ausgewaehlt werden soll.
+let plTplPendingSelect = null;
+
+// Dropdown signaturbasiert neu aufbauen (Auswahl bleibt erhalten, solange vorhanden).
+function renderPlaylistTemplates() {
+  const sel = $('pl-tpl-select');
+  if (!sel || !latestAdmin) return;
+  const t = latestAdmin.playlistTemplates || {};
+  const names = playlistTemplateNames();
+  const sig = JSON.stringify(names.map((n) => [n, (t[n].steps || []).length]));
+  if (sel._plTplSig !== sig) {
+    sel._plTplSig = sig;
+    const keep = plTplPendingSelect && names.includes(plTplPendingSelect) ? plTplPendingSelect : sel.value;
+    sel.innerHTML = '';
+    if (!names.length) {
+      const o = document.createElement('option');
+      o.value = ''; o.textContent = '– keine Vorlagen –';
+      sel.appendChild(o);
+    }
+    names.forEach((n) => {
+      const o = document.createElement('option');
+      const cnt = (t[n].steps || []).length;
+      o.value = n; o.textContent = n + ' (' + cnt + ' Schritt' + (cnt === 1 ? '' : 'e') + ')';
+      sel.appendChild(o);
+    });
+    if (names.includes(keep)) sel.value = keep;
+  }
+  if (plTplPendingSelect && names.includes(plTplPendingSelect)) plTplPendingSelect = null;
+  updatePlaylistTemplateButtons();
+}
+
+function updatePlaylistTemplateButtons() {
+  const has = !!$('pl-tpl-select').value;
+  $('pl-tpl-load').disabled = !has;
+  $('pl-tpl-delete').disabled = !has;
+  const steps = (latestAdmin && latestAdmin.playlist && latestAdmin.playlist.steps) || [];
+  $('pl-tpl-save').disabled = steps.length === 0;   // leeren Plan nicht als Vorlage sichern
+  $('pl-tpl-save').title = steps.length ? '' : 'Erst Schritte anlegen';
+}
+
+// Namensabfrage fuer „Als Vorlage speichern…" – kleines eigenes Overlay (gleicher
+// Stil wie confirmModal), bestehende Namen als Vorschlagsliste. Promise<string|null>.
+function plTplNameModal(initial, names) {
+  let overlay = $('pl-tpl-overlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'pl-tpl-overlay';
+    overlay.className = 'overlay hidden';
+    overlay.innerHTML = '<div class="overlay-box">' +
+      '<h2>Als Vorlage speichern</h2>' +
+      '<p class="muted small">Name der Vorlage, z. B. „Geburtstag" oder „Firmenfeier". ' +
+      'Ein vorhandener Name überschreibt diese Vorlage.</p>' +
+      '<input id="pl-tpl-name" type="text" maxlength="' + PL_TPL_NAME_MAX + '" list="pl-tpl-names" autocomplete="off">' +
+      '<datalist id="pl-tpl-names"></datalist>' +
+      '<div class="overlay-actions">' +
+      '<button id="pl-tpl-name-cancel" class="btn btn-ghost">Abbrechen</button>' +
+      '<button id="pl-tpl-name-ok" class="btn btn-primary">Speichern</button>' +
+      '</div></div>';
+    document.body.appendChild(overlay);
+  }
+  const input = $('pl-tpl-name');
+  const okBtn = $('pl-tpl-name-ok');
+  const cancelBtn = $('pl-tpl-name-cancel');
+  const dl = $('pl-tpl-names');
+  dl.innerHTML = '';
+  names.forEach((n) => { const o = document.createElement('option'); o.value = n; dl.appendChild(o); });
+  input.value = initial || '';
+  overlay.classList.remove('hidden');
+  input.focus(); input.select();
+  return new Promise((resolve) => {
+    function cleanup(result) {
+      overlay.classList.add('hidden');
+      okBtn.removeEventListener('click', onOk);
+      cancelBtn.removeEventListener('click', onCancel);
+      overlay.removeEventListener('click', onBackdrop);
+      document.removeEventListener('keydown', onKey);
+      resolve(result);
+    }
+    function onOk() { if (input.value.trim()) cleanup(input.value); else input.focus(); }
+    function onCancel() { cleanup(null); }
+    function onBackdrop(e) { if (e.target === overlay) cleanup(null); }
+    function onKey(e) {
+      if (e.key === 'Escape') { e.preventDefault(); cleanup(null); }
+      else if (e.key === 'Enter') { e.preventDefault(); onOk(); }
+    }
+    okBtn.addEventListener('click', onOk);
+    cancelBtn.addEventListener('click', onCancel);
+    overlay.addEventListener('click', onBackdrop);
+    document.addEventListener('keydown', onKey);
+  });
+}
+
+// Obergrenze der Schrittzahl – muss zu sanitizePlaylist() (lib/config.js) passen,
+// der Server schneidet alles darueber ab.
+const PL_MAX_STEPS = 100;
+
+// ⧉-Button einer Editor-Zeile: dupliziert Schritt i (bei voller Liste deaktiviert).
+function createPlaylistDupButton(i, count) {
+  const btn = document.createElement('button');
+  btn.className = 'btn btn-ghost small pl-dup-btn';
+  btn.textContent = '⧉';
+  const full = count >= PL_MAX_STEPS;
+  btn.disabled = full;
+  btn.title = full ? ('Spielplan voll (max. ' + PL_MAX_STEPS + ' Schritte)') : 'Schritt duplizieren';
+  btn.addEventListener('click', () => duplicatePlaylistStep(i));
+  return btn;
+}
+
+// Kopie von Schritt i (Spiel, Profil, Notiz) direkt dahinter einfuegen und senden.
+function duplicatePlaylistStep(i) {
+  const steps = gatherPlaylistSteps();
+  if (!steps[i] || steps.length >= PL_MAX_STEPS) return;
+  steps.splice(i + 1, 0, Object.assign({}, steps[i]));
+  plScrollTarget = i + 1;   // Kopie nach dem Rebuild ins Bild holen
+  sendPlaylist(steps);
+}
+
+// ---------------------------------------------------------------------------
+// Spielplan-Editor: Kompaktmodus (Umschalter „Kompakt" im Panel-Kopf)
+// ---------------------------------------------------------------------------
+// Klasse .pl-compact an #pl-steps blendet per CSS die Dropdowns aus und die
+// Textzeile (.pl-step-sum) ein; .pl-open an einer Zeile klappt nur diese auf.
+// Die Einstellung merkt sich der Browser (localStorage, pro Geraet).
+const PL_COMPACT_KEY = 'quizPlCompact';
+let plCompactOpen = -1;   // Index der aufgeklappten Zeile (ueberlebt den Rebuild)
+
+function setupPlaylistCompact() {
+  const box = $('pl-compact');
+  const cont = $('pl-steps');
+  if (!box || !cont) return;
+  let on = false;
+  try { on = localStorage.getItem(PL_COMPACT_KEY) === '1'; } catch (e) { /* kein Storage */ }
+  box.checked = on;
+  cont.classList.toggle('pl-compact', on);
+  box.addEventListener('change', () => {
+    cont.classList.toggle('pl-compact', box.checked);
+    plCompactOpen = -1;
+    cont.querySelectorAll('.pl-step-row.pl-open').forEach((r) => r.classList.remove('pl-open'));
+    try { localStorage.setItem(PL_COMPACT_KEY, box.checked ? '1' : '0'); } catch (e) { /* egal */ }
+  });
+}
+
+// Textzeile (Emoji, Spiel, Profil) einhaengen + Klick zum Auf-/Zuklappen.
+function plCompactDecorateRow(row, step, i) {
+  const info = playlistStepLabel(step);
+  const sum = document.createElement('span');
+  sum.className = 'pl-step-sum';
+  const em = document.createElement('span');
+  em.className = 'pl-sum-emoji'; em.textContent = info.emoji;
+  const nm = document.createElement('span');
+  nm.className = 'pl-sum-name'; nm.textContent = info.name;
+  const pr = document.createElement('span');
+  pr.className = 'pl-sum-prof'; pr.textContent = info.profileText;
+  sum.appendChild(em); sum.appendChild(nm); sum.appendChild(pr);
+  if (step.note) {
+    const nt = document.createElement('span');
+    nt.className = 'pl-sum-note'; nt.textContent = '📝'; nt.title = 'Notiz: ' + step.note;
+    sum.appendChild(nt);
+  }
+  row.appendChild(sum);
+  if (i === plCompactOpen) row.classList.add('pl-open');
+  row.addEventListener('click', (ev) => {
+    const cont = row.parentNode;
+    if (!cont || !cont.classList.contains('pl-compact')) return;
+    if (ev.target.closest('button, select, input, .pl-drag-handle')) return;   // Bedienelemente nicht abfangen
+    const open = !row.classList.contains('pl-open');
+    cont.querySelectorAll('.pl-step-row.pl-open').forEach((r) => r.classList.remove('pl-open'));
+    row.classList.toggle('pl-open', open);
+    plCompactOpen = open ? i : -1;
+  });
+}
+
+// Aufgeklappte Zeile beim Umsortieren/Loeschen mitfuehren.
+function plCompactFollowMove(from, to) {
+  if (plCompactOpen === from) plCompactOpen = to;
+  else if (plCompactOpen === to) plCompactOpen = from;
+}
+function plCompactFollowDelete(i) {
+  if (plCompactOpen === i) plCompactOpen = -1;
+  else if (plCompactOpen > i) plCompactOpen--;
 }
 
 // Nach einem Bild-Upload/-Löschen (handleAdminResult, uploadBg/deleteBg): die Kacheln

@@ -129,11 +129,19 @@ function isSimpleDefault(v) {
   return true;
 }
 
+// Reine Nutzer-Sammlungen (Name -> Eintrag): fehlen sie, nur leer anlegen, sonst nie
+// hineinmischen – sonst landeten z. B. Spielplan-Vorlagen der neuen Version im alten Bestand.
+const USER_MAPS = new Set(['playlistTemplates']);
+
 // Fehlende Schluessel aus src in dst eintragen (dst = alte, eigene Daten, bleibt fuehrend).
 // Arrays und vorhandene Werte werden nie angefasst. added sammelt die Pfade fuers Protokoll.
 function fillMissing(dst, src, keyPath, added) {
   for (const key of Object.keys(src)) {
     const p = keyPath.concat(key);
+    if (p.length === 1 && USER_MAPS.has(key)) {
+      if (!isPlainObj(dst[key])) { dst[key] = {}; added.push(key); }
+      continue;
+    }
     if (!(key in dst)) {
       dst[key] = clone(src[key]);
       added.push(p.join('.'));

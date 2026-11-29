@@ -180,7 +180,7 @@ html[data-bgstyle="mesh"] body {
 
 /* ---- Overlays ---- */
 .overlay {
-  position: fixed; inset: 0; z-index: 100;
+  position: fixed; inset: 0; z-index: 20000;
   display: flex; align-items: center; justify-content: center;
   background: rgba(0,0,0,0.55); backdrop-filter: blur(6px);
 }
@@ -990,13 +990,12 @@ html.disco { animation: discoHue 4s linear infinite; }
 }
 .game-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
 .game-card.active { border-color: var(--success); }
-.game-card.dragging { opacity: .55; border-color: var(--accent); box-shadow: 0 4px 14px rgba(0,0,0,.35); }
-.game-drag-handle {
+.game-card .game-drag-handle {
   cursor: grab; touch-action: none; user-select: none;
   font-size: 1.3rem; line-height: 1; color: var(--muted);
   padding: .2rem .35rem; margin: -.2rem 0 -.2rem -.3rem; align-self: center;
 }
-.game-drag-handle:active { cursor: grabbing; }
+.game-card .game-drag-handle:active { cursor: grabbing; }
 .game-card-head { display: flex; align-items: center; gap: .9rem; flex: 1; min-width: 200px; }
 .game-emoji { font-size: 2rem; }
 .game-info { display: flex; flex-direction: column; gap: .2rem; flex: 1; min-width: 150px; }
@@ -1258,6 +1257,8 @@ html.disco { animation: discoHue 4s linear infinite; }
 .mc-choice.wrong { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 16%, var(--panel-2)); }
 .mc-choice.wrong .mc-letter { background: var(--danger); color: #fff; }
 .mc-choice.dim { opacity: .5; }
+.mc-choice.correct.missed { opacity: .65; border-style: dashed; }
+.mc-p-submit { width: 100%; margin: .2rem 0 .4rem; }
 .mc-p-feedback { font-size: 1.2rem; font-weight: 800; text-align: center; min-height: 1.4em; }
 .mc-p-feedback.good { color: var(--success); }
 .mc-p-feedback.false { color: var(--danger); }
@@ -1293,6 +1294,7 @@ html.disco { animation: discoHue 4s linear infinite; }
 .mc-m-prow.answered .mc-m-pchoice { color: var(--accent); }
 .mc-m-prow.correct .mc-m-pchoice { background: var(--success); color: #05130c; }
 .mc-m-prow.wrong .mc-m-pchoice { background: var(--danger); color: #fff; }
+.mc-m-prow .mc-m-release, .zm-m-prow .mc-m-release { flex: none; padding: .15rem .45rem; }
 
 /* ---- Fragen-Editor (Konfig, Feldtyp mcq) ---- */
 .mcq-editor { display: flex; flex-direction: column; gap: .8rem; }
@@ -1633,10 +1635,10 @@ html.disco { animation: discoHue 4s linear infinite; }
 
 /* ---- Zuordnungs-Editor (Konfig, Feldtyp pairs) ---- */
 .pairs-editor { display: flex; flex-direction: column; gap: .4rem; }
-.pair-head { display: flex; gap: .5rem; color: var(--muted); font-size: .8rem; font-weight: 700; padding: 0 .3rem; }
+.pair-head { display: flex; gap: .5rem; color: var(--muted); font-size: .8rem; font-weight: 700; padding: 0 .3rem 0 2.3rem; }   /* links Platz fuer den Zieh-Griff */
 .pair-head span { flex: 1; }
 .pair-row {
-  display: grid; grid-template-columns: 1fr auto 1fr auto; align-items: center; gap: .5rem;
+  display: grid; grid-template-columns: auto 1fr auto 1fr auto; align-items: center; gap: .5rem;   /* Griff · links · → · rechts · ✕ */
   padding: .3rem .5rem; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius);
 }
 .pair-row.only-left { border-color: var(--accent-2); box-shadow: 0 0 0 1px var(--accent-2) inset; }
@@ -1745,6 +1747,53 @@ html.disco { animation: discoHue 4s linear infinite; }
 .dq-m-buzz-pts { color: var(--success); font-weight: 800; }
 .dq-m-buzz.queued { box-shadow: 0 0 0 1px var(--border, rgba(255,255,255,.15)) inset; opacity: .9; }
 .dq-m-buzz + .dq-m-buzz, .dq-m-buzz + .btn { margin-top: .5rem; }
+
+/* ===== Freie Antwort (fa) ===== */
+.fa-screen { width: min(1100px, 94vw); display: flex; flex-direction: column; align-items: center; gap: 1.2rem; }
+.fa-question {
+  font-size: clamp(1.8rem, 5vw, 3.4rem); font-weight: 900; line-height: 1.15; text-align: center; width: 100%;
+  transition: font-size .3s ease;
+}
+.fa-question .mc-ready { color: var(--muted); }
+.fa-question.small { font-size: clamp(1.2rem, 2.8vw, 1.9rem); color: var(--muted); }
+.fa-count { color: var(--muted); font-weight: 800; font-size: clamp(1.3rem, 3vw, 2rem); font-variant-numeric: tabular-nums; }
+.fa-solution {
+  display: flex; flex-direction: column; align-items: center; gap: .2rem;
+  padding: .8rem 1.6rem; border-radius: var(--radius); background: var(--panel);
+  box-shadow: 0 0 0 2px var(--success) inset; animation: dqpop .45s cubic-bezier(.2, .8, .2, 1);
+}
+.fa-sol-text { font-size: clamp(1.6rem, 4.5vw, 2.8rem); font-weight: 900; color: var(--success); text-align: center; line-height: 1.1; }
+.fa-answers { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: .7rem; width: 100%; }
+.fa-ans {
+  display: flex; align-items: center; gap: .7rem; padding: .7rem 1rem;
+  border-radius: var(--radius); background: var(--panel); border: 2px solid var(--border);
+  animation: dqpop .4s cubic-bezier(.2, .8, .2, 1);
+}
+.fa-ans-who { flex: none; display: inline-flex; align-items: center; gap: .3rem; font-weight: 700; color: var(--muted); max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fa-ans-text { flex: 1; min-width: 0; font-weight: 800; font-size: clamp(1.05rem, 2vw, 1.4rem); overflow-wrap: anywhere; }
+.fa-ans-icon {
+  flex: none; width: 1.8em; height: 1.8em; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; font-weight: 900; background: var(--panel-2); color: var(--muted);
+}
+.fa-ans.ok, .fa-p-mine.ok { border-color: var(--success); }
+.fa-ans.ok .fa-ans-icon, .fa-p-mine.ok .fa-ans-icon { background: var(--success); color: #05130c; }
+.fa-ans.bad, .fa-p-mine.bad { border-color: var(--danger); }
+.fa-ans.bad .fa-ans-icon, .fa-p-mine.bad .fa-ans-icon { background: var(--danger); color: #fff; }
+
+.fa-p-question { font-size: clamp(1.25rem, 5.5vw, 1.8rem); font-weight: 900; text-align: center; line-height: 1.2; }
+.fa-p-mine {
+  display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+  padding: .7rem 1rem; border-radius: var(--radius); background: var(--panel); border: 2px solid var(--border);
+}
+.fa-p-mine-cap { width: 100%; color: var(--muted); font-weight: 800; text-transform: uppercase; letter-spacing: .08em; font-size: .75rem; }
+.fa-p-mine-text { flex: 1; min-width: 0; font-weight: 800; font-size: 1.2rem; overflow-wrap: anywhere; }
+.fa-p-lock { flex: none; }
+
+.fa-m-question { font-weight: 800; font-size: 1.15rem; margin-bottom: .5rem; }
+.fa-m-btns { flex: none; display: inline-flex; gap: .3rem; }
+.fa-m-prow .dq-m-pguess { white-space: normal; overflow-wrap: anywhere; }
+.fa-m-prow.has.ok { box-shadow: 0 0 0 2px var(--success) inset; }
+.fa-m-prow.has.bad { box-shadow: 0 0 0 2px var(--danger) inset; }
 
 /* ---- Fälle-Editor (Konfig, Feldtyp cases) ---- */
 .cases-editor { display: flex; flex-direction: column; gap: .8rem; }
@@ -1858,11 +1907,12 @@ html.disco { animation: discoHue 4s linear infinite; }
   .control-grid { grid-template-columns: 1fr; }
   .wl-list { columns: 130px; }
   .mc-answers { grid-template-columns: 1fr; }
-  .pair-row { grid-template-columns: 1fr auto; }
+  .pair-row { grid-template-columns: auto 1fr auto; }
   .pair-row .pair-arrow { display: none; }
-  .pair-row .pair-l { grid-column: 1; grid-row: 1; }
-  .pair-row .pair-r { grid-column: 1; grid-row: 2; }
-  .pair-row .pair-rm { grid-column: 2; grid-row: 1 / span 2; }
+  .pair-row .ds-handle { grid-column: 1; grid-row: 1 / span 2; }
+  .pair-row .pair-l { grid-column: 2; grid-row: 1; }
+  .pair-row .pair-r { grid-column: 2; grid-row: 2; }
+  .pair-row .pair-rm { grid-column: 3; grid-row: 1 / span 2; }
   .pair-head { display: none; }
   .estq-row { flex-direction: column; }
   .sq-res-row { grid-template-columns: 1.8em 1fr auto auto; gap: .5rem; }
@@ -2620,6 +2670,132 @@ html.disco { animation: discoHue 4s linear infinite; }
 .pl-step-ctrls { display: flex; gap: .25rem; margin-left: auto; }
 .pl-step-ctrls .btn { padding: .25rem .55rem; }
 .pl-empty { margin: .4rem 0; }
+/* Lange Spielplaene: Editor-Liste in der Hoehe begrenzen und scrollen lassen
+   (nur #pl-steps – .pl-steps nutzt auch die Musik-Titelliste). */
+#pl-steps {
+  max-height: min(60vh, 32rem); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  scrollbar-gutter: stable;   /* Platz fuer den Scrollbalken fest reservieren – Breite springt nie */
+  position: relative;   /* Bezug fuer offsetTop der Zeilen (Scroll-Ziel) */
+  padding-right: .25rem;
+  scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+}
+#pl-steps::-webkit-scrollbar { width: 8px; }
+#pl-steps::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+#pl-steps::-webkit-scrollbar-track { background: transparent; }
+/* Beim Drag & Drop die Einfuegestellen nur unsichtbar machen – sie bleiben im Layout
+   (und wandern mit ihrer Zeile mit), damit sich die Liste beim Greifen nicht veraendert. */
+#pl-steps.ds-sorting .pl-insert { visibility: hidden; pointer-events: none; }
+/* Drag & Drop-Umsortieren (sortable.js) – gemeinsam fuer alle Listen */
+.ds-handle {
+  flex: none; cursor: grab; user-select: none; -webkit-user-select: none;
+  touch-action: none;   /* Touch-Ziehen nicht als Scrollen deuten */
+  padding: .2rem .3rem; margin-left: -.2rem; font-size: 1.15rem; line-height: 1;
+  color: var(--muted); opacity: .8;
+}
+.ds-handle:hover { opacity: 1; color: var(--text); }
+.ds-handle:active { cursor: grabbing; }
+.ds-dragging, .ds-settling {
+  position: relative; z-index: 5;   /* ueber den Nachbarn schweben */
+  border-color: var(--accent) !important;
+  box-shadow: 0 10px 28px rgba(0,0,0,.45), 0 0 0 1px var(--accent);
+}
+.ds-dragging { cursor: grabbing; will-change: transform; }
+.ds-dragging .ds-handle { color: var(--accent); opacity: 1; }
+.ds-sorting { user-select: none; -webkit-user-select: none; }
+/* Griff in Kartenkoepfen der Konfig-Editoren: Titel direkt daneben, Buttons rechts */
+.editor-drag-handle + span { margin-right: auto; }
+/* Spielplan: ausgewaehlte Zeile (zuletzt per Drag & Drop / ▲▼ verschoben) */
+.pl-step-row.pl-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 18px color-mix(in srgb, var(--accent) 25%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel-2));
+}
+
+/* Spielplan-Vorlagen: Leiste ueber der Schrittliste (Dropdown + Laden/Löschen/Speichern) */
+.pl-tpl-bar { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; margin: .6rem 0 .2rem; }
+.pl-tpl-bar .pl-tpl-select {
+  flex: 1 1 12rem; min-width: 0; padding: .45em 2.2em .45em .7em;
+  border-radius: var(--radius); border: 1px solid var(--border);
+  background-color: var(--panel-2); color: var(--text); font: inherit; cursor: pointer;
+  appearance: none; -webkit-appearance: none; -moz-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238a97b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right .7em center;
+}
+.pl-tpl-bar .pl-tpl-select:focus { border-color: var(--accent); outline: none; }
+.pl-tpl-bar .pl-tpl-select option { background: var(--panel); color: var(--text); }
+.pl-tpl-msg { margin: 0 0 .2rem; min-height: 1em; }
+
+/* Spielplan-Editor: „Einfuegen nach" – dezente Einfuegestelle zwischen den Zeilen.
+   Hoehe/negative Raender heben die doppelte Flex-Gap auf (Abstand bleibt .5rem),
+   die Klickflaeche ragt leicht in die Nachbarzeilen. Deutlich bei Hover/Fokus,
+   auf Touch-Geraeten (ohne Hover) immer leicht sichtbar. */
+#pl-steps .pl-insert {
+  position: relative; z-index: 1; flex: none;
+  height: 1.15rem; margin: -.825rem 0; padding: 0;   /* so hoch wie das ＋, sonst ragt es aus der Liste */
+  border: 0; background: transparent; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity .15s;
+}
+#pl-steps .pl-insert:last-child { margin-bottom: 0; }
+#pl-steps .pl-insert::before {
+  content: ''; position: absolute; left: .4rem; right: .4rem; top: 50%;
+  height: 2px; margin-top: -1px; border-radius: 2px; background: var(--accent);
+}
+#pl-steps .pl-insert-plus {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 1.15rem; height: 1.15rem; border-radius: 999px; font-size: .95rem; line-height: 1;
+  background: var(--accent); color: #06121f; font-weight: 700;
+}
+#pl-steps .pl-insert:hover, #pl-steps .pl-insert:focus-visible { opacity: 1; outline: none; }
+@media (hover: none) {
+  #pl-steps .pl-insert { opacity: .35; }
+}
+
+/* Spielplan-Editor: aktiver Schritt (= playlist.pos) + bereits gespielte Schritte.
+   Optik an .pl-car-step.active der Run-Leiste angelehnt. */
+.pl-step-row.pl-active {
+  border-color: var(--accent);
+  box-shadow: var(--glow, 0 0 18px) color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.pl-step-row.pl-active .pl-step-num { background: var(--accent); color: #06101f; }
+.pl-step-row .pl-live-badge {
+  display: none; flex: none; font-size: .7rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .04em; padding: .1em .5em; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent);
+}
+.pl-step-row.pl-active .pl-live-badge { display: inline-block; }
+.pl-step-row.pl-done { opacity: .55; transition: opacity .15s; }
+.pl-step-row.pl-done:hover, .pl-step-row.pl-done:focus-within { opacity: 1; }
+.pl-step-ctrls .pl-jump-btn:disabled { opacity: .35; }
+
+/* Spielplan-Editor: Kompaktmodus (Umschalter „Kompakt", .pl-compact an #pl-steps).
+   Zeilen zeigen nur Nummer + Textzeile; .pl-open klappt eine Zeile auf. */
+.pl-edit-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .8rem; }
+.pl-edit-head h3 { margin-bottom: 0; }
+.pl-compact-toggle { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; color: var(--muted); white-space: nowrap; }
+.pl-step-sum { display: none; }
+#pl-steps.pl-compact { gap: .25rem; }
+#pl-steps.pl-compact .pl-step-row:not(.pl-open) {
+  flex-wrap: nowrap; gap: .4rem; padding: .2rem .4rem; cursor: pointer;
+}
+#pl-steps.pl-compact .pl-step-row:not(.pl-open):hover { border-color: var(--accent); }
+#pl-steps.pl-compact .pl-step-row:not(.pl-open) select,
+#pl-steps.pl-compact .pl-step-row:not(.pl-open) .pl-note-btn { display: none; }
+#pl-steps.pl-compact .pl-step-row:not(.pl-open) .pl-step-sum {
+  display: flex; align-items: baseline; gap: .4rem; flex: 1 1 auto; min-width: 0;
+  white-space: nowrap; overflow: hidden;
+}
+#pl-steps.pl-compact .pl-step-row:not(.pl-open) .pl-step-ctrls { gap: .15rem; flex: none; }
+#pl-steps.pl-compact .pl-step-row:not(.pl-open) .pl-step-ctrls .btn {
+  padding: .05rem .4rem; font-size: .75rem; line-height: 1.3;
+}
+#pl-steps.pl-compact .pl-step-row.pl-open { cursor: pointer; border-color: var(--accent); }
+#pl-steps.pl-compact .pl-step-row.pl-open .pl-step-ctrls { cursor: default; }
+.pl-sum-emoji { flex: none; }
+.pl-sum-name { font-weight: 700; flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
+.pl-sum-prof { color: var(--muted); font-size: .85em; flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pl-sum-prof::before { content: '· '; }
+.pl-sum-note { flex: none; font-size: .8em; }
 
 /* ---------------------------------------------------------------------- */
 /* Hintergrundmusik – Master-Steuerung (Controls) + Playlist (Allgemein)   */
@@ -3073,3 +3249,11 @@ input[type="range"] { accent-color: var(--accent); }
 .foldable.folded .fold-arrow { transform: rotate(-90deg); }
 .foldable.folded .fold-body { display: none; }
 .fold-body { margin-top: .4rem; }
+
+/* --- Spielplan: Rueckgaengig-Toast nach dem Loeschen eines Schritts ---------- */
+.toast.pl-undo-toast { pointer-events: auto; display: flex; align-items: center; gap: .7em; }
+.pl-undo-btn {
+  background: none; border: 1px solid var(--accent); color: var(--accent); border-radius: 8px;
+  padding: .2em .6em; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.pl-undo-btn:hover { background: var(--accent); color: var(--bg, #000); }

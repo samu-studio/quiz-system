@@ -30,6 +30,7 @@ const { clearFwTimer, initFw, scheduleFwAdvance } = require('./lib/games/fw');
 const { initTf } = require('./lib/games/tf');
 const { initZu } = require('./lib/games/zu');
 const { initDq } = require('./lib/games/dq');
+const { initFa } = require('./lib/games/fa');
 const { initSq } = require('./lib/games/sq');
 const { initAq } = require('./lib/games/aq');
 const { initRo } = require('./lib/games/ro');
@@ -62,6 +63,7 @@ if (config.activeGame === 'fw') {
 if (config.activeGame === 'tf') restoreOrInit('tf', 'tf', initTf);
 if (config.activeGame === 'zu') restoreOrInit('zu', 'zu', initZu);
 if (config.activeGame === 'dq') restoreOrInit('dq', 'dq', initDq);
+if (config.activeGame === 'fa') restoreOrInit('fa', 'fa', initFa);
 if (config.activeGame === 'sq') restoreOrInit('sq', 'sq', initSq);
 if (config.activeGame === 'aq') restoreOrInit('aq', 'aq', initAq);
 if (config.activeGame === 'ro') restoreOrInit('ro', 'ro', initRo);

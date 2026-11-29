@@ -353,7 +353,15 @@ function createSqMaster(root, ctx) {
       const v = answers[p.id];
       const has = Number.isFinite(v);
       let dev = null;
-      if (has && trueVal !== null) dev = Math.abs(v - trueVal) / Math.max(Math.abs(trueVal), 1e-9);
+      if (has && trueVal !== null) {
+        // Wie sqDeviation() auf dem Server: Formel + Slider → bezogen auf den
+        // groessten moeglichen Fehler auf dem Slider, sonst auf die Loesung.
+        let basis = Math.abs(trueVal);
+        if (modus !== 'rang' && Number.isFinite(sq.min) && Number.isFinite(sq.max)) {
+          basis = Math.max(Math.abs(trueVal - sq.min), Math.abs(sq.max - trueVal));
+        }
+        dev = Math.abs(v - trueVal) / Math.max(basis, 1e-9);
+      }
       return { p, v, has, dev };
     });
     rowsData.sort((a, b) => {

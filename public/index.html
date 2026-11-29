@@ -321,10 +321,25 @@
     <div id="games-browse">
       <!-- Spielplan (Playlist): Spiel+Profil-Schritte vorbereiten, im Spiel-Tab durchklicken -->
       <section class="panel playlist-panel">
-        <h3>🗒️ Spielplan (Playlist)</h3>
+        <div class="pl-edit-head">
+          <h3>🗒️ Spielplan (Playlist)</h3>
+          <label class="pl-compact-toggle small" title="Zeilen nur als Text – Klick auf eine Zeile klappt sie zum Bearbeiten auf"><input type="checkbox" id="pl-compact"> Kompakt</label>
+        </div>
         <p class="muted small">Bereite eine Reihenfolge aus Spiel + Profil vor. Im Tab „🎮 Controls" klickst du dich mit „Nächstes" durch – ideal für einen ganzen Quizabend.</p>
+        <!-- Spielplan-Vorlagen: benannte Plaene laden/speichern/loeschen -->
+        <div class="pl-tpl-bar" id="pl-tpl-bar">
+          <select id="pl-tpl-select" class="pl-tpl-select" aria-label="Spielplan-Vorlage"></select>
+          <button id="pl-tpl-load" class="btn btn-ghost small">📂 Laden</button>
+          <button id="pl-tpl-delete" class="btn btn-ghost small danger-text">🗑️ Löschen</button>
+          <button id="pl-tpl-save" class="btn btn-ghost small">💾 Als Vorlage speichern…</button>
+        </div>
+        <p id="pl-tpl-msg" class="muted small pl-tpl-msg"></p>
         <div id="pl-steps" class="pl-steps"></div>
-        <button id="pl-add" class="btn btn-ghost small">＋ Schritt hinzufügen</button>
+        <div class="row-buttons pl-add-row">
+          <button id="pl-add" class="btn btn-ghost small">＋ Schritt hinzufügen</button>
+          <button id="pl-add-bild" class="btn btn-ghost small" title="Bild-Folie (Vorgabe-Profil der Bildanzeige) anhängen">＋ 🖼️ Bild-Folie</button>
+          <button id="pl-add-pause" class="btn btn-ghost small" title="Pause anhängen (Bildanzeige-Profil „Pause", falls vorhanden, mit Notiz „Pause“)">＋ ⏸️ Pause</button>
+        </div>
         <p id="pl-msg" class="muted small"></p>
       </section>
 
@@ -918,6 +933,7 @@
      ZULETZT (die GAMES-Registry referenziert die create*-Funktionen der Spiele). -->
 <script src="/js/qr.js"></script>
 <script src="/js/core.js"></script>
+<script src="/js/sortable.js"></script>
 <script src="/js/game-reaction.js"></script>
 <script src="/js/game-wordlist.js"></script>
 <script src="/js/game-mc.js"></script>
@@ -932,6 +948,7 @@
 <script src="/js/game-ro.js"></script>
 <script src="/js/game-zm.js"></script>
 <script src="/js/game-bild.js"></script>
+<script src="/js/game-fa.js"></script>
 <script src="/js/config.js"></script>
 <script src="/js/editors.js"></script>
 <script src="/js/design.js"></script>

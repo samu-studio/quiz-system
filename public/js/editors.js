@@ -1,4 +1,20 @@
 'use strict';
+
+// Zieh-Griff ⠿ fuer eine Karte/Zeile eines Konfig-Editors (Drag & Drop, sortable.js).
+// Beim Greifen wird der DOM-Stand in container[key] gesichert (noch alte Reihenfolge),
+// nach dem Ablegen das Element im Array verschoben und der Editor neu gezeichnet
+// (Nummern, ▲▼-Zustaende, Fokus-Logik bleiben so konsistent).
+function editorDragHandle(container, item, selector, key, syncFn, renderFn) {
+  return dragHandle((e) => startDragSort(e, {
+    item, list: container, itemSelector: selector,
+    onStart: () => syncFn(container),
+    onDrop: (from, to) => {
+      if (from === to) return;
+      dsMove(container[key], from, to);
+      renderFn(container);
+    }
+  }), 'editor-drag-handle');
+}
 // Konfig-Feld-Editoren: mcq / wordflags (fw) / truefalse (tf) / pairs (zu) / cases (dq) / estq (sq).
 
 // ---------------------------------------------------------------------------
@@ -69,6 +85,7 @@ function renderMcqEditor(container) {
     const head = document.createElement('div');
     head.className = 'mcq-card-head';
     head.innerHTML = '<span class="mcq-qnum">Frage ' + (qi + 1) + '</span>';
+    head.prepend(editorDragHandle(container, card, '.mcq-card', '_mcq', syncMcqFromDom, renderMcqEditor));
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'btn btn-ghost small danger-text';
@@ -211,6 +228,7 @@ function renderWfEditor(container) {
   data.forEach((it, i) => {
     const row = document.createElement('div');
     row.className = 'wf-row' + (it.wrong ? ' is-wrong' : '');
+    row.appendChild(editorDragHandle(container, row, '.wf-row', '_wf', syncWfFromDom, renderWfEditor));
 
     const cb = document.createElement('input');
     cb.type = 'checkbox';
@@ -347,6 +365,7 @@ function renderTfEditor(container) {
   data.forEach((it, i) => {
     const row = document.createElement('div');
     row.className = 'tf-row' + (it.wahr ? ' is-wahr' : ' is-falsch');
+    row.appendChild(editorDragHandle(container, row, '.tf-row', '_tf', syncTfFromDom, renderTfEditor));
 
     const txt = document.createElement('input');
     txt.type = 'text';
@@ -499,6 +518,7 @@ function renderPairsEditor(container) {
     const onlyL = it.links.trim() && !it.rechts.trim();
     const onlyR = !it.links.trim() && it.rechts.trim();
     row.className = 'pair-row' + (onlyL ? ' only-left' : '') + (onlyR ? ' only-right' : '');
+    row.appendChild(editorDragHandle(container, row, '.pair-row', '_pairs', syncPairsFromDom, renderPairsEditor));
 
     const restyle = () => {
       const l = lInp.value.trim(), r = rInp.value.trim();
@@ -573,6 +593,127 @@ function renderPairsEditor(container) {
 }
 
 // ---------------------------------------------------------------------------
+// Freie-Antwort-Editor (Feldtyp 'faq') – je Zeile eine Frage und eine optionale
+// Lösung (mehrere richtige Varianten mit „|"). Optik/Struktur wie der Zuordnungs-
+// Editor; die DOM ist die Quelle der Wahrheit (syncFaqFromDom).
+// ---------------------------------------------------------------------------
+function faqBlank() { return { frage: '', loesung: '' }; }
+
+function buildFaqEditor(container) {
+  container.classList.add('pairs-editor', 'faq-editor');
+  container._faq = [faqBlank()];
+  container._focus = null;
+  renderFaqEditor(container);
+}
+
+function setFaqData(container, arr) {
+  const src = Array.isArray(arr) ? arr : [];
+  container._faq = src.map((it) => ({
+    frage: it && it.frage != null ? String(it.frage) : '',
+    loesung: it && it.loesung != null ? String(it.loesung) : ''
+  }));
+  if (container._faq.length === 0) container._faq = [faqBlank()];
+  container._focus = null;
+  renderFaqEditor(container);
+}
+
+function syncFaqFromDom(container) {
+  const arr = [];
+  container.querySelectorAll('.pair-row').forEach((row) => {
+    arr.push({ frage: row.querySelector('.pair-l').value, loesung: row.querySelector('.pair-r').value });
+  });
+  container._faq = arr;
+}
+
+// Bereinigter Stand fürs Speichern (Zeilen ohne Frage fallen weg).
+function getFaqData(container) {
+  syncFaqFromDom(container);
+  return container._faq
+    .map((it) => ({ frage: String(it.frage).trim().slice(0, 300), loesung: String(it.loesung).trim().slice(0, 200) }))
+    .filter((it) => it.frage);
+}
+
+function renderFaqEditor(container) {
+  const data = container._faq;
+  const focusInfo = container._focus;   // { index, side } | null
+  container._focus = null;
+  container.innerHTML = '';
+
+  const head = document.createElement('div');
+  head.className = 'pair-head';
+  head.innerHTML = '<span>Frage</span><span>Lösung (optional)</span>';
+  container.appendChild(head);
+
+  data.forEach((it, i) => {
+    const row = document.createElement('div');
+    row.className = 'pair-row';
+    row.appendChild(editorDragHandle(container, row, '.pair-row', '_faq', syncFaqFromDom, renderFaqEditor));
+
+    const qInp = document.createElement('input');
+    qInp.type = 'text'; qInp.className = 'pair-l'; qInp.maxLength = 300;
+    qInp.placeholder = 'Frage …'; qInp.value = it.frage;
+
+    const arrow = document.createElement('span');
+    arrow.className = 'pair-arrow'; arrow.textContent = '→';
+
+    const lInp = document.createElement('input');
+    lInp.type = 'text'; lInp.className = 'pair-r'; lInp.maxLength = 200;
+    lInp.placeholder = 'Lösung, Varianten mit | …'; lInp.value = it.loesung;
+
+    // Enter in einem Feld fügt darunter eine neue Zeile ein.
+    [qInp, lInp].forEach((inp) => {
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          syncFaqFromDom(container);
+          container._faq.splice(i + 1, 0, faqBlank());
+          container._focus = { index: i + 1, side: 0 };
+          renderFaqEditor(container);
+        }
+      });
+    });
+
+    const rm = document.createElement('button');
+    rm.type = 'button'; rm.className = 'pair-rm'; rm.textContent = '✕';
+    rm.title = 'Frage entfernen';
+    rm.addEventListener('click', () => {
+      syncFaqFromDom(container);
+      container._faq.splice(i, 1);
+      if (container._faq.length === 0) container._faq = [faqBlank()];
+      renderFaqEditor(container);
+    });
+
+    row.appendChild(qInp);
+    row.appendChild(arrow);
+    row.appendChild(lInp);
+    row.appendChild(rm);
+    container.appendChild(row);
+
+    if (focusInfo && focusInfo.index === i) {
+      const target = focusInfo.side === 1 ? lInp : qInp;
+      setTimeout(() => target.focus(), 0);
+    }
+  });
+
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'btn btn-primary small pairs-add';
+  add.textContent = '+ Frage hinzufügen';
+  add.addEventListener('click', () => {
+    syncFaqFromDom(container);
+    container._faq.push(faqBlank());
+    container._focus = { index: container._faq.length - 1, side: 0 };
+    renderFaqEditor(container);
+  });
+  container.appendChild(add);
+
+  const legend = document.createElement('p');
+  legend.className = 'muted small pairs-legend';
+  legend.innerHTML = 'Die Lösung sieht der Master live und der Bildschirm beim Aufdecken. Mehrere richtige Varianten mit <b>|</b> trennen (z. B. <i>Rom | Roma</i>) – sie zählen für die Auto-Bewertung.';
+  container.appendChild(legend);
+}
+
+// ---------------------------------------------------------------------------
 // Fälle-Editor (Feldtyp 'cases', Detektivquiz) – je Fall eine Lösung und die
 // Hinweise (ein Hinweis pro Zeile, Reihenfolge = Aufdeck-Reihenfolge). Wie die
 // anderen Struktur-Editoren ist die DOM die Quelle der Wahrheit (syncCasesFromDom),
@@ -638,6 +779,7 @@ function renderCasesEditor(container) {
     const head = document.createElement('div');
     head.className = 'dqc-card-head';
     head.innerHTML = '<span class="dqc-num">Fall ' + (ci + 1) + '</span>';
+    head.prepend(editorDragHandle(container, card, '.dqc-card', '_cases', syncCasesFromDom, renderCasesEditor));
     const rm = document.createElement('button');
     rm.type = 'button';
     rm.className = 'dqc-rm';
@@ -785,6 +927,7 @@ function renderRoqEditor(container) {
     const head = document.createElement('div');
     head.className = 'roq-card-head';
     head.innerHTML = '<span class="roq-num">Frage ' + (qi + 1) + '</span>';
+    head.prepend(editorDragHandle(container, card, '.roq-card', '_roq', syncRoqFromDom, renderRoqEditor));
     const rm = document.createElement('button');
     rm.type = 'button';
     rm.className = 'roq-rm';
@@ -956,6 +1099,7 @@ function renderEstqEditor(container) {
     const head = document.createElement('div');
     head.className = 'estq-card-head';
     head.innerHTML = '<span class="estq-num">Frage ' + (qi + 1) + '</span>';
+    head.prepend(editorDragHandle(container, card, '.estq-card', '_estq', syncEstqFromDom, renderEstqEditor));
     const rm = document.createElement('button');
     rm.type = 'button';
     rm.className = 'estq-rm';
@@ -1134,6 +1278,7 @@ function renderAudioqEditor(container) {
     const head = document.createElement('div');
     head.className = 'aqc-card-head';
     head.innerHTML = '<span class="aqc-num">Runde ' + (ri + 1) + '</span>';
+    head.prepend(editorDragHandle(container, card, '.aqc-card', '_aq', syncAudioqFromDom, renderAudioqEditor));
     const rm = document.createElement('button');
     rm.type = 'button';
     rm.className = 'aqc-rm';
@@ -1483,6 +1628,11 @@ function findIncompleteEntries(type, el) {
       if (!s(c.loesung) && !h.length) return;
       if (!s(c.loesung)) out.push('Fall ' + (i + 1) + ': Lösung fehlt');
       else if (!h.length) out.push('Fall ' + (i + 1) + ': mindestens 1 Hinweis nötig');
+    });
+  } else if (type === 'faq') {
+    syncFaqFromDom(el);
+    el._faq.forEach((q, i) => {
+      if (!s(q.frage) && s(q.loesung)) out.push('Zeile ' + (i + 1) + ': Fragetext fehlt');
     });
   } else if (type === 'roq') {
     syncRoqFromDom(el);

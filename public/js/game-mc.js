@@ -109,25 +109,71 @@ function createMcScreen(root, ctx) {
 }
 
 // --- Spieler: Antwort-Buttons + eigene Auswahl + Ergebnis -------------------
+// Einfachauswahl: Tipp = Antwort senden (mit antwortAendern erneut tippbar).
+// Mehrfachauswahl: Tipps schalten Antworten an/aus. Mit antwortAendern geht
+// jede Aenderung sofort an den Server, sonst erst per „Antwort abgeben".
 function createMcPlayer(root, ctx) {
   root.innerHTML =
     '<div class="mc-player">' +
       '<div class="mc-p-counter" data-el="counter"></div>' +
       '<div class="mc-p-question" data-el="question"></div>' +
       '<div class="mc-p-answers" data-el="answers"></div>' +
+      '<button class="btn btn-primary big mc-p-submit hidden" data-el="submit">✔ Antwort abgeben</button>' +
       '<div class="mc-p-feedback" data-el="feedback"></div>' +
     '</div>';
   const counterEl = root.querySelector('[data-el="counter"]');
   const qEl = root.querySelector('[data-el="question"]');
   const ansEl = root.querySelector('[data-el="answers"]');
+  const submitEl = root.querySelector('[data-el="submit"]');
   const fbEl = root.querySelector('[data-el="feedback"]');
   const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+  // Lokaler Entwurf (Mehrfachauswahl ohne Live-Senden), je Frage zurueckgesetzt.
+  let draft = [];
+  let draftKey = '';
+  let lastState = null;
+
+  submitEl.addEventListener('click', () => {
+    if (!draft.length) return;
+    ctx.send({ type: 'answer', options: draft.slice() });
+  });
+
+  function mySel(s) {
+    const a = s.game.mcMyAnswer;
+    if (Array.isArray(a)) return a;
+    return Number.isInteger(a) ? [a] : null;
+  }
+
+  function onPick(i) {
+    const s = lastState;
+    if (!s) return;
+    const mc = s.game.mc;
+    const sent = mySel(s);
+    if (sent && !mc.aendern) return;
+    if (!mc.mehrfach) {
+      if (sent && sent[0] === i) return;
+      ctx.send({ type: 'answer', option: i });
+      return;
+    }
+    const base = mc.aendern ? (sent || []) : draft;
+    const next = base.includes(i) ? base.filter((o) => o !== i) : base.concat(i).sort((a, b) => a - b);
+    if (mc.aendern) {
+      ctx.send({ type: 'answer', options: next });
+    } else {
+      draft = next;
+      update(s);
+    }
+  }
 
   function update(s) {
+    lastState = s;
     const mc = s.game.mc;
     if (!mc) return;
-    const myAnswer = (s.game.mcMyAnswer === undefined ? null : s.game.mcMyAnswer);
+    const sent = mySel(s);
 
+    const key = mc.phase + ':' + mc.number + ':' + (mc.question || '');
+    if (key !== draftKey) { draftKey = key; draft = []; }
+
+    submitEl.classList.add('hidden');
     // Lobby / Endstand -> keine Buttons
     if (mc.phase === 'lobby') {
       counterEl.textContent = '';
@@ -149,13 +195,16 @@ function createMcPlayer(root, ctx) {
 
     const reveal = mc.phase === 'reveal';
     const locked = !!s.game.locked;
+    const fixed = !!sent && !mc.aendern;            // abgegeben und nicht mehr aenderbar
+    const usesDraft = mc.mehrfach && !mc.aendern && !sent;
+    const shown = sent || (usesDraft ? draft : []);
     ansEl.innerHTML = '';
     (mc.answers || []).forEach((text, i) => {
       const btn = document.createElement('button');
       let cls = 'mc-choice';
-      const chosen = myAnswer === i;
+      const chosen = shown.includes(i);
       if (reveal) {
-        if (isCorrectOpt(mc, i)) cls += ' correct';
+        if (isCorrectOpt(mc, i)) cls += (chosen || !mc.mehrfach) ? ' correct' : ' correct missed';
         else if (chosen) cls += ' wrong';
         else cls += ' dim';
       } else if (chosen) {
@@ -164,25 +213,37 @@ function createMcPlayer(root, ctx) {
       btn.className = cls;
       btn.innerHTML = '<span class="mc-letter">' + LETTERS[i] + '</span>' +
         '<span class="mc-atext">' + escapeHtml(text) + '</span>';
-      // Anklickbar nur in der Fragephase, solange nichts gewaehlt und nicht gesperrt
-      btn.disabled = reveal || myAnswer !== null || locked;
-      if (!btn.disabled) {
-        btn.addEventListener('click', () => {
-          if (s.game.mcMyAnswer != null) return;
-          ctx.send({ type: 'answer', option: i });
-        });
-      }
+      btn.disabled = reveal || fixed || locked;
+      if (!btn.disabled) btn.addEventListener('click', () => onPick(i));
       ansEl.appendChild(btn);
     });
+
+    if (!reveal && usesDraft) {
+      submitEl.classList.remove('hidden');
+      submitEl.disabled = !draft.length || locked;
+    }
 
     // Feedback
     fbEl.className = 'mc-p-feedback';
     if (reveal) {
-      if (myAnswer === null) { fbEl.textContent = 'Keine Antwort'; fbEl.classList.add('miss'); }
-      else if (isCorrectOpt(mc, myAnswer)) { fbEl.textContent = '✓ Richtig!'; fbEl.classList.add('good'); }
-      else { fbEl.textContent = '✗ Leider falsch'; fbEl.classList.add('false'); }
-    } else if (myAnswer !== null) {
-      fbEl.textContent = 'Antwort gesendet – warte auf die Auflösung';
+      const corrects = Array.isArray(mc.corrects) ? mc.corrects : [mc.correct];
+      if (!sent) { fbEl.textContent = 'Keine Antwort'; fbEl.classList.add('miss'); }
+      else if (!mc.mehrfach) {
+        if (isCorrectOpt(mc, sent[0])) { fbEl.textContent = '✓ Richtig!'; fbEl.classList.add('good'); }
+        else { fbEl.textContent = '✗ Leider falsch'; fbEl.classList.add('false'); }
+      } else {
+        const hits = sent.filter((o) => corrects.includes(o)).length;
+        const exact = hits === corrects.length && hits === sent.length;
+        if (exact) { fbEl.textContent = '✓ Alles richtig!'; fbEl.classList.add('good'); }
+        else if (hits > 0) { fbEl.textContent = '◐ ' + hits + ' von ' + corrects.length + ' richtig' + (sent.length > hits ? ', ' + (sent.length - hits) + ' falsch' : ''); fbEl.classList.add('miss'); }
+        else { fbEl.textContent = '✗ Leider falsch'; fbEl.classList.add('false'); }
+      }
+    } else if (sent) {
+      fbEl.textContent = mc.aendern
+        ? 'Antwort gespeichert – bis zur Auflösung änderbar'
+        : 'Antwort gesendet – warte auf die Auflösung';
+    } else if (mc.mehrfach) {
+      fbEl.textContent = usesDraft ? 'Wähle eine oder mehrere Antworten und gib ab' : 'Wähle eine oder mehrere Antworten';
     } else {
       fbEl.textContent = 'Wähle eine Antwort';
     }
@@ -258,7 +319,10 @@ function createMcMaster(root, ctx) {
     } else if (phase === 'lobby') {
       hintEl.textContent = totalQ + ' Frage' + (totalQ === 1 ? '' : 'n') + ' bereit.';
     } else if (phase === 'question') {
-      hintEl.textContent = 'Spieler antworten. „Auflösen" vergibt die Punkte.';
+      hintEl.textContent = 'Spieler antworten' +
+        (mc.mehrfach ? ' (Mehrfachauswahl)' : '') +
+        (mc.aendern ? ', Antworten bis zur Auflösung änderbar' : '') +
+        '. „Auflösen" vergibt die Punkte.';
     } else if (phase === 'reveal') {
       hintEl.textContent = mc.number >= mc.total ? 'Letzte Frage – „Weiter" beendet das Quiz.' : '„Weiter" für die nächste Frage.';
     } else {
@@ -304,10 +368,14 @@ function createMcMaster(root, ctx) {
     acountEl.textContent = Object.keys(mcAnswers).length + (players.length ? ' / ' + players.length : '');
     playersEl.innerHTML = '';
     players.forEach((p) => {
-      const chosen = mcAnswers[p.id];
-      const hasAns = chosen != null;
-      const letter = hasAns ? LETTERS[chosen] : '–';
-      const isCorrect = (phase === 'reveal' && hasAns && correctSet.includes(chosen));
+      const raw = mcAnswers[p.id];
+      const chosen = Array.isArray(raw) ? raw : (Number.isInteger(raw) ? [raw] : []);
+      const hasAns = chosen.length > 0;
+      const letter = hasAns ? chosen.map((c) => LETTERS[c]).join(' ') : '–';
+      // Richtig = genau die richtigen gewaehlt (Einfachauswahl: eine richtige)
+      const isCorrect = phase === 'reveal' && hasAns && (mc.mehrfach
+        ? (chosen.length === correctSet.length && chosen.every((c) => correctSet.includes(c)))
+        : correctSet.includes(chosen[0]));
       const row = document.createElement('div');
       row.className = 'mc-m-prow' + (hasAns ? ' answered' : '') +
         (phase === 'reveal' && hasAns ? (isCorrect ? ' correct' : ' wrong') : '');
@@ -316,6 +384,16 @@ function createMcMaster(root, ctx) {
         avatarChip(p) +
         '<span class="mc-m-pname">' + escapeHtml(p.name) + '</span>' +
         '<span class="mc-m-pchoice">' + letter + '</span>';
+      // Freigeben: Antwort verwerfen, Spieler darf neu antworten (nur in der Fragephase).
+      if (hasAns && phase === 'question') {
+        const rel = document.createElement('button');
+        rel.type = 'button';
+        rel.className = 'btn btn-ghost small mc-m-release';
+        rel.textContent = '🔓';
+        rel.title = 'Freigeben – Antwort verwerfen, Spieler darf neu antworten';
+        rel.addEventListener('click', () => ctx.send({ type: 'master', action: 'mcRelease', clientId: p.id }));
+        row.appendChild(rel);
+      }
       playersEl.appendChild(row);
     });
     if (players.length === 0) playersEl.innerHTML = '<p class="muted small">Noch keine Spieler verbunden.</p>';

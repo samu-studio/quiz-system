@@ -29,6 +29,7 @@ function showToast(html, kind, ms) {
   focusToastLayer.appendChild(el);
   while (focusToastLayer.children.length > 5) focusToastLayer.firstChild.remove();
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, ms || 4000);
+  return el;   // z. B. fuer einen Button im Toast (Spielplan-Rueckgaengig)
 }
 
 // ---------------------------------------------------------------------------

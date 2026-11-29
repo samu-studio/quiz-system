@@ -269,6 +269,8 @@ function renderMusicSettings(m) {
 
   // Listen nur bei Aenderung neu aufbauen (Snapshots kommen oft).
   const cont = $('music-tracks');
+  // Laufendes Drag & Drop nicht durch einen Rebuild zerreissen (holt der naechste Snapshot nach).
+  if (dragSortActive && cont.querySelector('.ds-dragging, .ds-settling')) return;
   const sig = JSON.stringify([m.tracks, m.files, m.currentIndex, m.pauseGames]);
   if (cont._musicSig === sig) return;
   cont._musicSig = sig;
@@ -293,6 +295,11 @@ function renderMusicSettings(m) {
   m.tracks.forEach((file, i) => {
     const row = document.createElement('div');
     row.className = 'pl-step-row music-track-row' + (i === m.currentIndex ? ' current' : '');
+    // Zieh-Griff: Titel per Drag & Drop umsortieren (sortable.js).
+    row.appendChild(dragHandle((e) => startDragSort(e, {
+      item: row, list: cont, itemSelector: '.music-track-row',
+      onDrop: (from, to) => { if (from !== to) sendTracks(dsMove(m.tracks.slice(), from, to)); }
+    })));
     const num = document.createElement('span');
     num.className = 'pl-step-num';
     num.textContent = i === m.currentIndex ? '♪' : String(i + 1);

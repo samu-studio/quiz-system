@@ -363,6 +363,16 @@ function createTfMaster(root, ctx) {
         '<span class="mc-m-pname">' + escapeHtml(p.name) + '</span>' +
         (revealed && hasAns ? '<span class="zd-m-pts">' + a.points + '</span>' : '') +
         '<span class="mc-m-pchoice">' + icon + '</span>';
+      // Freigeben (nur Abstimmungs-Modus, waehrend die Aussage laeuft).
+      if (hasAns && phase === 'running' && !nurSchnellster) {
+        const rel = document.createElement('button');
+        rel.type = 'button';
+        rel.className = 'btn btn-ghost small mc-m-release';
+        rel.textContent = '🔓';
+        rel.title = 'Freigeben – Antwort verwerfen, Spieler darf neu antworten';
+        rel.addEventListener('click', () => ctx.send({ type: 'master', action: 'tfRelease', clientId: p.id }));
+        row.appendChild(rel);
+      }
       playersEl.appendChild(row);
     });
     if (players.length === 0) playersEl.innerHTML = '<p class="muted small">Noch keine Spieler verbunden.</p>';
